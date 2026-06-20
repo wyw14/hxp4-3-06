@@ -32,3 +32,46 @@ export interface LevelData {
 export interface LevelsData {
   levels: LevelData[];
 }
+
+export type IssueSeverity = 'error' | 'warning';
+
+export interface DiagnoseIssue {
+  severity: IssueSeverity;
+  message: string;
+}
+
+export interface LevelCheckResult {
+  ok: boolean;
+  issues: DiagnoseIssue[];
+}
+
+export interface LevelDiagnoseChecks {
+  missingPoints: LevelCheckResult;
+  duplicateEdges: LevelCheckResult;
+  frequencyMismatch: LevelCheckResult;
+  isolatedMainStars: LevelCheckResult;
+  emptyLevel: LevelCheckResult;
+}
+
+export interface LevelDiagnoseResult {
+  id: number;
+  name: string;
+  creatureName: string;
+  anchorCount: number;
+  edgeCount: number;
+  healthy: boolean;
+  issueCount: number;
+  checks: LevelDiagnoseChecks;
+}
+
+export interface DiagnoseSummary {
+  totalLevels: number;
+  healthyLevels: number;
+  totalIssues: number;
+}
+
+export interface DiagnoseResult {
+  success: boolean;
+  summary: DiagnoseSummary;
+  levels: LevelDiagnoseResult[];
+}

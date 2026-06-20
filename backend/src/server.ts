@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
-import type { LevelsData, LevelData } from './types';
+import type { LevelsData, LevelData, LevelDiagnoseResult, LevelDiagnoseChecks } from './types';
 
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3003;
@@ -63,6 +63,134 @@ function isSimpleFrequencyRatio(f1: number, f2: number, maxDenom: number = 10): 
   }
 
   return false;
+}
+
+const MAIN_STAR_PREFIXES = ['a', 'b', 'c'];
+
+function isMainStarId(id: string): boolean {
+  return MAIN_STAR_PREFIXES.some(p => id.startsWith(p));
+}
+
+function findSimpleRatio(f1: number, f2: number, maxDenom: number = 20): [number, number] | null {
+  if (f1 < 1e-4 || f2 < 1e-4) return null;
+  const ratio = f1 / f2;
+  for (let denom = 1; denom <= maxDenom; denom++) {
+    const numer = ratio * denom;
+    const rounded = Math.round(numer);
+    if (Math.abs(numer - rounded) < 0.02 && rounded > 0 && rounded <= maxDenom) {
+      return [rounded, denom];
+    }
+  }
+  return null;
+}
+
+function approxEqual(a: number, b: number, tol: number): boolean {
+  return Math.abs(a - b) <= tol * Math.max(Math.abs(a), Math.abs(b), 1);
+}
+
+function ratioMatches(f1: number, f2: number, r0: number, r1: number): boolean {
+  return approxEqual(f1 * r1, f2 * r0, 0.02) || approxEqual(f1 * r0, f2 * r1, 0.02);
+}
+
+function diagnoseLevel(level: LevelData): LevelDiagnoseResult {
+  const anchorIds = new Set(level.anchorPoints.map(p => p.id));
+  const anchorMap = new Map(level.anchorPoints.map(p => [p.id, p]));
+
+  const checks: LevelDiagnoseChecks = {
+    missingPoints: { ok: true, issues: [] },
+    duplicateEdges: { ok: true, issues: [] },
+    frequencyMismatch: { ok: true, issues: [] },
+    isolatedMainStars: { ok: true, issues: [] },
+    emptyLevel: { ok: true, issues: [] }
+  };
+
+  if (level.anchorPoints.length === 0) {
+    checks.emptyLevel.ok = false;
+    checks.emptyLevel.issues.push({
+      severity: 'error',
+      message: '关卡没有任何星点（anchorPoints 为空）'
+    });
+  }
+  if (level.edges.length === 0) {
+    checks.emptyLevel.ok = false;
+    checks.emptyLevel.issues.push({
+      severity: 'error',
+      message: '关卡没有任何星脉（edges 为空），玩家无法完成连线'
+    });
+  }
+
+  const edgeCount = new Map<string, number>();
+  const referencedIds = new Set<string>();
+
+  level.edges.forEach((edge, idx) => {
+    const fromMissing = !anchorIds.has(edge.from);
+    const toMissing = !anchorIds.has(edge.to);
+
+    if (fromMissing || toMissing) {
+      checks.missingPoints.ok = false;
+      const missing: string[] = [];
+      if (fromMissing) missing.push(edge.from);
+      if (toMissing) missing.push(edge.to);
+      checks.missingPoints.issues.push({
+        severity: 'error',
+        message: `第 ${idx + 1} 条星脉（${edge.from}→${edge.to}）引用了不存在的星点：${missing.join('、')}`
+      });
+    } else {
+      referencedIds.add(edge.from);
+      referencedIds.add(edge.to);
+
+      const fp = anchorMap.get(edge.from)!;
+      const tp = anchorMap.get(edge.to)!;
+      const [r0, r1] = edge.frequencyRatio;
+
+      if (!ratioMatches(fp.frequency, tp.frequency, r0, r1)) {
+        checks.frequencyMismatch.ok = false;
+        const actual = findSimpleRatio(fp.frequency, tp.frequency);
+        const actualStr = actual ? `${actual[0]}:${actual[1]}` : '无简单整数比';
+        checks.frequencyMismatch.issues.push({
+          severity: 'warning',
+          message: `星脉 ${edge.from}(${fp.frequency}Hz)→${edge.to}(${tp.frequency}Hz) 声明比例 ${r0}:${r1}，实际应为 ${actualStr}`
+        });
+      }
+    }
+
+    const key = [edge.from, edge.to].sort().join('↔');
+    edgeCount.set(key, (edgeCount.get(key) ?? 0) + 1);
+  });
+
+  edgeCount.forEach((count, key) => {
+    if (count > 1) {
+      checks.duplicateEdges.ok = false;
+      checks.duplicateEdges.issues.push({
+        severity: 'warning',
+        message: `星脉 ${key} 重复定义了 ${count} 次`
+      });
+    }
+  });
+
+  level.anchorPoints.forEach(p => {
+    if (isMainStarId(p.id) && !referencedIds.has(p.id)) {
+      checks.isolatedMainStars.ok = false;
+      const label = p.name ? `${p.id}（${p.name}）` : p.id;
+      checks.isolatedMainStars.issues.push({
+        severity: 'warning',
+        message: `主星 ${label} 未被任何星脉引用，玩家无法与其完成连线`
+      });
+    }
+  });
+
+  const issueCount = Object.values(checks).reduce((sum, c) => sum + c.issues.length, 0);
+
+  return {
+    id: level.id,
+    name: level.name,
+    creatureName: level.creatureName,
+    anchorCount: level.anchorPoints.length,
+    edgeCount: level.edges.length,
+    healthy: issueCount === 0,
+    issueCount,
+    checks
+  };
 }
 
 app.get('/api/levels', (_req, res) => {
@@ -195,6 +323,23 @@ app.post('/api/levels', (req, res) => {
       error: 'Failed to save level'
     });
   }
+});
+
+app.get('/api/diagnose', (_req, res) => {
+  const data = loadLevels();
+  const levels = data.levels.map(diagnoseLevel);
+  const healthyLevels = levels.filter(l => l.healthy).length;
+  const totalIssues = levels.reduce((sum, l) => sum + l.issueCount, 0);
+
+  res.json({
+    success: true,
+    summary: {
+      totalLevels: levels.length,
+      healthyLevels,
+      totalIssues
+    },
+    levels
+  });
 });
 
 app.get('/api/health', (_req, res) => {

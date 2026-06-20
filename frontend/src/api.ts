@@ -1,4 +1,4 @@
-import type { LevelData, VerifyResult } from './types';
+import type { LevelData, VerifyResult, DiagnoseResult } from './types';
 
 const API_BASE = '/api';
 
@@ -50,4 +50,13 @@ export async function healthCheck(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function diagnoseLevels(): Promise<DiagnoseResult> {
+  const res = await fetch(`${API_BASE}/diagnose`);
+  const data = await res.json();
+  if (data && data.success) {
+    return data as DiagnoseResult;
+  }
+  throw new Error((data && data.error) || '体检服务返回了无效结果');
 }

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>星界数据体检 - 关卡一致性扫描</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html, body {
+        min-height: 100%;
+        background:
+          radial-gradient(ellipse at 20% 10%, rgba(102, 126, 234, 0.15), transparent 60%),
+          radial-gradient(ellipse at 80% 90%, rgba(118, 75, 162, 0.18), transparent 60%),
+          #05060f;
+        color: #e6ecff;
+        font-family: 'Microsoft YaHei', sans-serif;
+        line-height: 1.6;
+      }
+      .page {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 32px 20px 80px;
+      }
+      header.topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 24px;
+      }
+      header.topbar h1 {
+        font-size: 24px;
+        color: #a0c4ff;
+        text-shadow: 0 0 12px rgba(160, 196, 255, 0.3);
+      }
+      header.topbar .sub {
+        font-size: 13px;
+        color: #7f88a8;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        padding: 9px 18px;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 14px;
+        text-decoration: none;
+        transition: transform 0.2s, box-shadow 0.2s;
+      }
+      .btn:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+      }
+      .btn.secondary {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(160, 196, 255, 0.25);
+      }
+      #summary {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+        gap: 14px;
+        margin-bottom: 28px;
+      }
+      .stat {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(160, 196, 255, 0.15);
+        border-radius: 12px;
+        padding: 16px 18px;
+        backdrop-filter: blur(8px);
+      }
+      .stat .num {
+        font-size: 30px;
+        font-weight: bold;
+        line-height: 1.1;
+      }
+      .stat .label {
+        font-size: 12px;
+        color: #8892b0;
+        margin-top: 4px;
+      }
+      .stat.ok .num { color: #5eead4; }
+      .stat.warn .num { color: #fbbf24; }
+      .stat.err .num { color: #f87171; }
+
+      .level-card {
+        background: rgba(10, 15, 40, 0.55);
+        border: 1px solid rgba(160, 196, 255, 0.15);
+        border-radius: 14px;
+        padding: 18px 20px;
+        margin-bottom: 16px;
+        backdrop-filter: blur(8px);
+      }
+      .level-card.unhealthy {
+        border-color: rgba(248, 113, 113, 0.4);
+      }
+      .level-card.healthy {
+        border-color: rgba(94, 234, 212, 0.35);
+      }
+      .level-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .level-head .title {
+        font-size: 17px;
+        color: #d6deff;
+      }
+      .level-head .title small {
+        color: #8892b0;
+        font-size: 12px;
+        margin-left: 8px;
+      }
+      .meta {
+        font-size: 12px;
+        color: #7f88a8;
+      }
+      .badge {
+        font-size: 12px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-weight: bold;
+      }
+      .badge.healthy {
+        background: rgba(94, 234, 212, 0.15);
+        color: #5eead4;
+        border: 1px solid rgba(94, 234, 212, 0.4);
+      }
+      .badge.unhealthy {
+        background: rgba(248, 113, 113, 0.15);
+        color: #f87171;
+        border: 1px solid rgba(248, 113, 113, 0.4);
+      }
+      .checks {
+        margin-top: 14px;
+        display: grid;
+        gap: 8px;
+      }
+      .check-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 10px 12px;
+        background: rgba(255, 255, 255, 0.03);
+        border-radius: 8px;
+        border-left: 3px solid rgba(127, 136, 168, 0.4);
+      }
+      .check-row.pass { border-left-color: #5eead4; }
+      .check-row.fail { border-left-color: #f87171; }
+      .check-row .icon {
+        font-size: 16px;
+        line-height: 1.6;
+        flex-shrink: 0;
+      }
+      .check-row .body { flex: 1; min-width: 0; }
+      .check-row .name {
+        font-size: 14px;
+        color: #d6deff;
+        font-weight: 600;
+      }
+      .check-row .desc {
+        font-size: 12px;
+        color: #8892b0;
+      }
+      .issue-list {
+        margin-top: 6px;
+        padding-left: 4px;
+        display: grid;
+        gap: 4px;
+      }
+      .issue {
+        font-size: 13px;
+        padding: 4px 8px;
+        border-radius: 4px;
+        word-break: break-word;
+      }
+      .issue.error {
+        background: rgba(248, 113, 113, 0.08);
+        color: #fca5a5;
+      }
+      .issue.warning {
+        background: rgba(251, 191, 36, 0.08);
+        color: #fcd34d;
+      }
+      #status {
+        text-align: center;
+        padding: 60px 20px;
+        color: #8892b0;
+        font-size: 15px;
+      }
+      #status.error {
+        color: #fca5a5;
+      }
+      .legend {
+        font-size: 12px;
+        color: #7f88a8;
+        margin-bottom: 20px;
+      }
+    </style>
+    <script type="module" crossorigin src="/assets/diagnose-C6uIkOem.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/api-D2myQAix.js">
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div>
+          <h1>🩺 星界数据体检</h1>
+          <div class="sub">扫描所有关卡的缺失星点、重复星脉、频率比例不匹配、孤立主星与空关卡</div>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btn-rescan">重新扫描</button>
+          <a class="btn secondary" href="/">返回游戏</a>
+        </div>
+      </header>
+
+      <div id="summary"></div>
+      <div class="legend">主星判定规则：星点 ID 以 a / b / c 开头（即游戏中可被连线交互的星点，与 <code>findNearestAnchor</code> 一致）。</div>
+      <div id="levels"></div>
+      <div id="status">正在连接星界数据库...</div>
+    </div>
+  </body>
+</html>
